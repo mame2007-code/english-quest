@@ -1,0 +1,5 @@
+# 先生用のキャラ一覧（生徒に秘密のおともがのっているので公開しない）
+preview/
+dist/gallery.html
+# この PC だけの設定
+.claude/

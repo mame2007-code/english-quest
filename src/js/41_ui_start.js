@@ -55,6 +55,9 @@ Screens.title = {
         }
       } else if (r && !r.exists) {
         Sync.dirty = true; Sync.push();
+      } else if (r && (r.reason === 'pin' || r.reason === 'locked')) {
+        Sync.stopped = true; Sync.status = 'error';
+        UI.toast('先生のシートの記録と「あいことば（誕生日）」がちがいます。先生に相談してください。', 6000);
       }
     } catch (e) { /* つながらないときはこの端末の記録で遊ぶ */ }
   },
@@ -89,6 +92,7 @@ Screens.register = {
     UI.bind(el, {
       back: () => UI.go('title'),
       ok: async (btn) => {
+        Sync.stopped = false;
         const profile = { cls: +v('f-cls'), num: +v('f-num'), name: v('f-name'), nick: v('f-nick'), pin: '' };
         if (!profile.name) return UI.alert('名前を入れてください。');
         const pin = Screens.register.birthPin(v('f-mon'), v('f-day'));
@@ -112,6 +116,8 @@ Screens.register = {
                 UI.go('home');
               } else if (r && r.reason === 'pin') {
                 UI.alert('誕生日（あいことば）がちがいます。組・番号・誕生日をもう一度確かめてください。わからないときは先生に聞いてください。');
+              } else if (r && r.reason === 'locked') {
+                UI.alert('あいことばを何度もまちがえたので、この記録はしばらく読みこめません。30分ほど待つか、先生に相談してください。');
               } else {
                 UI.alert('記録を読みこめませんでした。もう一度ためしてください。');
               }

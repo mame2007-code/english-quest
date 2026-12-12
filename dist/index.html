@@ -5600,24 +5600,82 @@ const Sync = {
   lastOk: 0,
   busy: false,
 
+  url: '',           // B：先生のスクリプトの URL（公開ページから送るとき）
+  stopped: false,    // あいことばがちがうと言われたら、この画面では送るのをやめる（他人の記録をロックしないように）
+  leaving: false,
+
   init() {
-    this.mode = (window.google && google.script && google.script.run) ? 'gas' : 'local';
+    if (window.google && google.script && google.script.run) {
+      this.mode = 'gas';                 // A：先生のスクリプトの中でゲームが開かれている
+    } else {
+      this.url = this.sheetUrl();
+      this.mode = this.url ? 'gas' : 'local';   // B：公開ページから先生のシートへ送る
+    }
     this.status = this.mode === 'gas' ? 'ok' : 'local';
     if (this.mode === 'gas') {
-      setInterval(() => { if (this.dirty) this.push(); }, CONFIG.AUTO_SYNC_SEC * 1000);
-      document.addEventListener('visibilitychange', () => { if (document.hidden && this.dirty) this.push(); });
+      // みんなが同時に送らないように、送る時刻を少しずつずらす
+      const sec = CONFIG.AUTO_SYNC_SEC * (0.8 + Math.random() * 0.4);
+      setInterval(() => { if (this.dirty) this.push(); }, sec * 1000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && this.dirty) { this.leaving = true; this.push().finally(() => { this.leaving = false; }); }
+      });
     }
   },
 
+  // 先生のスクリプトの URL。先生が配るリンク（…/english-quest/?s=AKfy…）の s を覚えておく
+  sheetUrl() {
+    const KEY = CONFIG.SAVE_KEY + '_sheet';
+    let url = '';
+    try {
+      const q = new URLSearchParams(location.search);
+      const s = (q.get('s') || '').trim();
+      if (/^[A-Za-z0-9_-]{20,120}$/.test(s)) url = `https://script.google.com/macros/s/${s}/exec`;
+      else if (/^https:\/\/script\.google\.com\/[^\s"'<>]+\/exec$/.test(s)) url = s;
+      else if (/^http:\/\/(localhost|127\.0\.0\.1):\d+\/[^\s"'<>]*$/.test(s)) url = s;   // 動作確認用
+      if (url) {
+        localStorage.setItem(KEY, url);
+        // アドレス欄からは消しておく（画面を写したときに URL が広まらないように）
+        q.delete('s');
+        history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+      } else {
+        url = localStorage.getItem(KEY) || '';
+      }
+    } catch (e) { /* */ }
+    return url;
+  },
+
   call(fn, ...args) {
+    if (this.mode !== 'gas') return Promise.reject(new Error('local'));
+    if (this.url) return this.post(fn, args);
     return new Promise((resolve, reject) => {
-      if (this.mode !== 'gas') { reject(new Error('local')); return; }
       google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args);
     });
   },
 
+  // B：公開ページから先生のスクリプトへ送る
+  async post(fn, args) {
+    const body = JSON.stringify({ fn, args });
+    const ctrl = window.AbortController ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 30000) : 0;
+    try {
+      const res = await fetch(this.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // こうすると、よけいな確認の通信がいらない
+        body,
+        redirect: 'follow',
+        keepalive: this.leaving && body.length < 60000,               // 画面を閉じるときも送りきる
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      const j = await res.json();
+      if (j.error) throw new Error(j.error);
+      return j.result;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  },
+
   async push() {
-    if (this.mode !== 'gas' || !Save.data || this.busy) return false;
+    if (this.mode !== 'gas' || !Save.data || this.busy || this.stopped) return false;
     this.busy = true;
     this.status = 'saving';
     UI.syncBadge && UI.syncBadge();
@@ -5631,7 +5689,8 @@ const Sync = {
       } else {
         this.status = 'error';
         this.dirty = true;
-        if (r && r.reason === 'pin') UI.toast('先生のシートの記録と「あいことば」がちがいます。先生に相談してください。');
+        if (r && r.reason === 'pin') { this.stopped = true; UI.toast('先生のシートの記録と「あいことば（誕生日）」がちがいます。先生に相談してください。', 6000); }
+        if (r && r.reason === 'locked') this.stopped = true;
         if (r && r.reason === 'old') { this.busy = false; await this.loadNewer(); return this.status === 'ok'; }
       }
     } catch (e) {
@@ -6458,6 +6517,9 @@ Screens.title = {
         }
       } else if (r && !r.exists) {
         Sync.dirty = true; Sync.push();
+      } else if (r && (r.reason === 'pin' || r.reason === 'locked')) {
+        Sync.stopped = true; Sync.status = 'error';
+        UI.toast('先生のシートの記録と「あいことば（誕生日）」がちがいます。先生に相談してください。', 6000);
       }
     } catch (e) { /* つながらないときはこの端末の記録で遊ぶ */ }
   },
@@ -6492,6 +6554,7 @@ Screens.register = {
     UI.bind(el, {
       back: () => UI.go('title'),
       ok: async (btn) => {
+        Sync.stopped = false;
         const profile = { cls: +v('f-cls'), num: +v('f-num'), name: v('f-name'), nick: v('f-nick'), pin: '' };
         if (!profile.name) return UI.alert('名前を入れてください。');
         const pin = Screens.register.birthPin(v('f-mon'), v('f-day'));
@@ -6515,6 +6578,8 @@ Screens.register = {
                 UI.go('home');
               } else if (r && r.reason === 'pin') {
                 UI.alert('誕生日（あいことば）がちがいます。組・番号・誕生日をもう一度確かめてください。わからないときは先生に聞いてください。');
+              } else if (r && r.reason === 'locked') {
+                UI.alert('あいことばを何度もまちがえたので、この記録はしばらく読みこめません。30分ほど待つか、先生に相談してください。');
               } else {
                 UI.alert('記録を読みこめませんでした。もう一度ためしてください。');
               }

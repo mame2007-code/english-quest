@@ -1,47 +1,8 @@
 'use strict';
 // 先生用スクリプト（gas/Code.gs）を、スプレッドシートのまねをする仮の部品で動かすテスト
 // 使い方：node tools/check_gas.js
-const fs = require('fs'), vm = require('vm');
-const code = fs.readFileSync(require('path').join(__dirname, '..', 'gas', 'Code.gs'), 'utf8');
+const { ctx, sheets, cacheData } = require('./gas_mock').load();
 
-function makeSheet(name) {
-  const rows = []; const fmt = {};
-  const sh = {
-    name, rows,
-    getLastRow() { let n = 0; rows.forEach((r, i) => { if (r && r.some(v => v !== '' && v != null)) n = i + 1; }); return n; },
-    getLastColumn() { return Math.max(0, ...rows.map(r => (r ? r.length : 0))); },
-    getRange(r, c, nr = 1, nc = 1) {
-      if (typeof r === 'string') return { setValue() { return this; }, setFontWeight() { return this; }, setFormula() {}, setNumberFormat() {} };
-      const api = {
-        getValues() { const out = []; for (let i = 0; i < nr; i++) { const row = []; for (let j = 0; j < nc; j++) row.push(((rows[r - 1 + i] || [])[c - 1 + j]) ?? ''); out.push(row); } return out; },
-        getValue() { return api.getValues()[0][0]; },
-        setValues(v) {
-          for (let i = 0; i < nr; i++) { rows[r - 1 + i] = rows[r - 1 + i] || []; for (let j = 0; j < nc; j++) {
-            let val = v[i][j];
-            // 本物と同じように、文字の書式でないセルの「1-2」は日付に変わる
-            if (typeof val === 'string' && /^\d{1,2}-\d{1,2}$/.test(val) && fmt[(r + i) + ':' + (c + j)] !== '@') val = new Date(2026, +val.split('-')[0] - 1, +val.split('-')[1]);
-            rows[r - 1 + i][c - 1 + j] = val; } }
-          return api;
-        },
-        setNumberFormat(f) { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) fmt[(r + i) + ':' + (c + j)] = f; return api; },
-        clearContent() { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (rows[r - 1 + i]) rows[r - 1 + i][c - 1 + j] = ''; },
-        setFontWeight() { return api; }, setBackground() { return api; },
-        sort(spec) { const part = rows.slice(r - 1, r - 1 + nr); part.sort((a, b) => (a[1] - b[1]) || (a[2] - b[2])); part.forEach((p, i) => { rows[r - 1 + i] = p; }); },
-      };
-      return api;
-    },
-    setFrozenRows() {}, clear() {},
-  };
-  return sh;
-}
-const sheets = {};
-const ss = { getSheetByName: n => sheets[n] || null, insertSheet: n => (sheets[n] = makeSheet(n)), toast() {} };
-const ctx = {
-  SpreadsheetApp: { getActiveSpreadsheet: () => ss, getUi: () => ({}) },
-  LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-  HtmlService: {}, console, Date, String, Number, Math, JSON,
-};
-vm.createContext(ctx); vm.runInContext(code, ctx);
 let fails = 0; const ok = (c, m) => { console.log((c ? 'OK  ' : 'NG  ') + m); if (!c) fails++; };
 
 ctx.setup();
@@ -75,4 +36,25 @@ ok(ctx.eqLoad('2-10', '1111').ok && ctx.eqLoad('1-1', '2222').ok && ctx.eqLoad('
 ok(String(sheets['生徒一覧'].rows[1][0]) === '1-1', '生徒一覧が組・番号順');
 ok(ctx.eqSave('1-2', '0123', small.replace('"rev":11', '"rev":11'), sum(11)).ok, '同じ rev はOK');
 ok(ctx.eqFind('5-5').exists === false, 'ない記録');
+// ---------- B：公開ページから届く（doPost） ----------
+const post = (fn, ...args) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+r = post('eqFind', '1-2');
+ok(r.result && r.result.exists && r.result.name === 'テ＊＊', 'doPost の eqFind：名前は1文字目だけ');
+r = post('eqLoad', '1-2', '0123');
+ok(r.result && r.result.ok && JSON.parse(r.result.data).rev === 11, 'doPost の eqLoad で読める');
+r = post('eqSave', '3-7', '0305', mk(1), sum(1, '3-7'));
+ok(r.result && r.result.ok, 'doPost の eqSave で保存できる');
+ok(post('nothing').error === 'fn', 'ない関数は呼べない');
+ok(post('eqSave', '1-2', '0123', mk(12), sum(12, '9-9')).result.reason === 'bad', 'キーとまとめの組・番号がちがうと保存しない');
+ok(post('eqSave', 'abc', '0123', mk(1), null).result.reason === 'bad', '「組-番号」の形でないキーは保存しない');
+ok(post('eqSave', '4-4', '12', mk(1), null).result.reason === 'bad', '4けたでないあいことばは保存しない');
+ok(ctx.doGet().text.indexOf('受け取り口') >= 0, 'index がないとき doGet は案内の文を出す');
+// あいことばの当てずっぽうを防ぐ
+for (let i = 0; i < 10; i++) ctx.eqLoad('2-10', String(1000 + i));
+ok(ctx.eqLoad('2-10', '1111').reason === 'locked', '10回まちがえると、正しいあいことばでも30分読めない');
+ok(ctx.eqLoad('1-1', '2222').ok, 'ほかの生徒は読める');
+delete cacheData['bad:2-10'];
+ok(ctx.eqLoad('2-10', '1111').ok, '時間がたつと読める');
+ctx.eqLoad('2-10', '9999'); ctx.eqLoad('2-10', '1111');
+ok(!cacheData['bad:2-10'], '正しく読めたら、まちがえた回数はリセット');
 console.log(fails ? `失敗 ${fails}` : 'すべてOK');

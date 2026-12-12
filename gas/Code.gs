@@ -2,7 +2,12 @@
  * English Quest  先生用スクリプト（Google Apps Script）
  *
  * このスクリプトは、スプレッドシートの「拡張機能 → Apps Script」に貼りつけて使います。
- * くわしい手順は README.md を見てください。
+ * くわしい手順は README.md（または「先生用_準備の手順.md」）を見てください。
+ *
+ * 使い方は2とおり
+ *   B（おすすめ）… ゲームは GitHub の公開ページ。このスクリプトは記録の受け取り口（doPost）だけ。
+ *                  貼りつけるのはこの Code.gs だけでよい。
+ *   A           … index（ゲーム本体の HTML）もここに貼り、このスクリプトのURLでゲームを開く（doGet）。
  *
  * シート
  *   ・生徒一覧            … 生徒ごとの成績（正答率・プレイ時間・進み具合）。並べかえ・フィルタは自由に使ってOK。
@@ -15,6 +20,9 @@ const SHEET_SUM = '組ごとのまとめ';
 const SHEET_SAVE = 'セーブデータ';
 const CHUNK = 40000;            // 1つのセルに入れる文字数（セルの上限は5万文字）
 const MARK = '~';               // データの先頭につける印（数式とまちがえられないように）
+const MAX_BAD = 10;             // あいことばを続けてまちがえられる回数（これをこえると30分お休み）
+const BAD_SEC = 30 * 60;
+const MAX_JSON = 400000;        // 1人の記録の大きさの上限（文字数）
 
 const LIST_HEAD = ['キー', '組', '番号', '名前', 'ニックネーム', 'あいことば', 'レベル',
   'メインの進み', 'メイン進捗率(%)', 'エクストラの進み', 'エクストラ進捗率(%)',
@@ -25,10 +33,29 @@ const SAVE_HEAD = ['キー', 'あいことば', '最終更新', '保存回数', 
 
 // ---------- 生徒がゲームを開いたとき ----------
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('index')
-    .setTitle('English Quest')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  try {
+    return HtmlService.createHtmlOutputFromFile('index')
+      .setTitle('English Quest')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  } catch (e) {
+    // B の使い方（index を貼っていない）のとき
+    return ContentService.createTextOutput('English Quest の記録の受け取り口です。ゲームは先生が配ったリンクから開いてください。');
+  }
+}
+
+// ---------- B：公開ページのゲームから記録が届いたとき ----------
+function doPost(e) {
+  let out;
+  try {
+    const req = JSON.parse(e.postData.contents);
+    const fns = { eqFind: eqFind, eqLoad: eqLoad, eqSave: eqSave };
+    const f = Object.prototype.hasOwnProperty.call(fns, req.fn) ? fns[req.fn] : null;
+    out = f ? { result: f.apply(null, req.args || []) } : { error: 'fn' };
+  } catch (err) {
+    out = { error: String((err && err.message) || err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
 // ---------- 最初に1回だけ実行する ----------
@@ -49,19 +76,24 @@ function onOpen() {
 
 // ---------- ゲームから呼ばれる ----------
 function eqFind(key) {
+  if (!okKey_(key)) return { exists: false };
   const sh = sheet_(SHEET_SAVE, SAVE_HEAD);
   const r = findRow_(sh, key);
   if (r < 0) return { exists: false };
-  return { exists: true, name: String(sh.getRange(r, 5).getValue()) };
+  // 名前は最初の1文字だけ返す（だれでも名前を調べられないように）
+  return { exists: true, name: maskName_(sh.getRange(r, 5).getValue()) };
 }
 
 function eqLoad(key, pin) {
+  if (!okKey_(key)) return { ok: false, exists: false };
+  if (isLocked_(key)) return { ok: false, exists: true, reason: 'locked' };
   const sh = sheet_(SHEET_SAVE, SAVE_HEAD);
   const r = findRow_(sh, key);
   if (r < 0) return { ok: false, exists: false };
   const lastCol = Math.max(sh.getLastColumn(), 6);
   const row = sh.getRange(r, 1, 1, lastCol).getValues()[0];
-  if (!samePin_(row[1], pin)) return { ok: false, exists: true, reason: 'pin' };
+  if (!samePin_(row[1], pin)) { addBad_(key); return { ok: false, exists: true, reason: 'pin' }; }
+  clearBad_(key);
   let data = '';
   for (let c = 5; c < row.length; c++) {
     const v = String(row[c] || '');
@@ -72,6 +104,9 @@ function eqLoad(key, pin) {
 }
 
 function eqSave(key, pin, json, sum) {
+  if (!okKey_(key) || !/^\d{4}$/.test(String(pin)) || typeof json !== 'string' || json.length > MAX_JSON) return { ok: false, reason: 'bad' };
+  if (sum && String(sum.key) !== String(key)) return { ok: false, reason: 'bad' };
+  if (isLocked_(key)) return { ok: false, reason: 'locked' };
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -80,7 +115,7 @@ function eqSave(key, pin, json, sum) {
     let count = 0;
     if (r > 0) {
       const stored = sh.getRange(r, 2).getValue();
-      if (String(stored) !== '' && !samePin_(stored, pin)) return { ok: false, reason: 'pin' };
+      if (String(stored) !== '' && !samePin_(stored, pin)) { addBad_(key); return { ok: false, reason: 'pin' }; }
       // 古い端末の記録で、ほかの端末の新しい記録を上書きしないようにする
       const storedRev = revOf_(sh.getRange(r, 6).getValue());
       const newRev = sum && sum.rev != null ? Number(sum.rev) : revOf_(json);
@@ -164,6 +199,28 @@ function findRow_(sh, key) {
 function revOf_(text) {
   const m = String(text || '').match(/"rev":(\d+)/);
   return m ? Number(m[1]) : 0;
+}
+
+// 「組-番号」の形か（1-1 〜 99-99）
+function okKey_(key) {
+  return /^\d{1,2}-\d{1,2}$/.test(String(key));
+}
+
+function maskName_(name) {
+  const s = String(name || '');
+  return s ? s.charAt(0) + '＊＊' : '';
+}
+
+// あいことばを何度もまちがえたら、しばらくその記録を読めなくする（当てずっぽうを防ぐ）
+function isLocked_(key) {
+  return Number(CacheService.getScriptCache().get('bad:' + key) || 0) >= MAX_BAD;
+}
+function addBad_(key) {
+  const c = CacheService.getScriptCache();
+  c.put('bad:' + key, String(Number(c.get('bad:' + key) || 0) + 1), BAD_SEC);
+}
+function clearBad_(key) {
+  CacheService.getScriptCache().remove('bad:' + key);
 }
 
 function samePin_(a, b) {

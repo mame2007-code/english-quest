@@ -33,4 +33,4 @@
 - まだ確認できていないこと：Google Apps Script に実際に貼りつけて動かすこと（先生のアカウントが必要）。
 - 2026-12-08 「キャラをより豪華に・動物キャラを各ランクに」の希望で：服・髪・毛にセル画ふうの影（03_art_chars.js の cel()）。look.tier（10_data_game.js がレア度を入れる）で、SR は金の袖口・マントのふち・金の魔法陣・キラキラ2つ、SSR はさらに虹の魔法陣・キラキラ5つ・すその金・肩かざり。キラキラは spkA/spkB の2組を、07_pixel.js の呼吸のコマで入れかえて光らせる。新しい体 body:'beast'（species で形が決まる。19種類）と持ち物 bone/fish/acorn/bamboo。どうぶつ17人（c101〜c117）と称号 beast3・beastAll、図鑑に「どうぶつ」の進み、ガチャの看板に NEW。キャラのドット絵は 96×130 に（細かく）。ドット絵の保存名は eqpx4_（古い版のものは起動時に消す）。
 - 2026-12-12 GitHub に保存：https://github.com/mame2007-code/english-quest （公開）。GitHub Pages で https://mame2007-code.github.io/english-quest/ から遊べる（入口の index.html が dist/index.html へ飛ぶ）。Pages 版は先生のシートにはつながらず、記録はその端末だけに残る。先生用の一覧（preview/、dist/gallery.html）は秘密のおともがのっているので .gitignore で公開していない。直したら node tools/build.js のあと git add -A → git commit → git push で、1〜2分でページも新しくなる。
-- 2026-12-12 あいことばは生徒が決めず、登録のときにゲームが自動で決める（Screens.register.newPin：1000〜9999、1111・1234・4321・1212・19xx/20xx は使わない）。決めたら大きく表示（showPin）。ほかの端末で続きから遊ぶときだけ入力（askPin）。
+- 2026-12-12 ユーザーの希望で、あいことば＝生徒の誕生日。登録画面で月・日をえらぶ → Screens.register.birthPin で "MMDD"（3月5日 → "0305"、2/29 まで可）。表示は pinText で「3月5日」。いったん「ゲームが自動で決める」形にしたが、すぐ誕生日に変更した。

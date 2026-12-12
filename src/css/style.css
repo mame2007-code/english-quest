@@ -810,6 +810,3 @@ svg.pxs.mon.anim .f1 { animation-duration: 1.8s; }
 /* ガチャの「NEW」 */
 .gb-new { display: inline-block; background: #ff4f7a; color: #fff; border-radius: 6px; padding: 0 6px; font-size: 12px; margin-right: 2px; animation: newpulse 1.2s ease-in-out infinite; }
 @keyframes newpulse { 50% { transform: scale(1.12); } }
-
-/* 自動で決めたあいことばを大きく見せる */
-.pin-big { margin: 8px auto 12px; width: fit-content; padding: 10px 26px; font-size: 52px; font-weight: 800; letter-spacing: 14px; text-indent: 14px; color: var(--ink, #333); background: #fff8d6; border: 3px dashed #e0b23a; border-radius: 16px; font-variant-numeric: tabular-nums; }

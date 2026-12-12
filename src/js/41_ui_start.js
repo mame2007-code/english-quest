@@ -26,7 +26,7 @@ Screens.title = {
       },
       other: async () => {
         const msg = Sync.mode === 'gas'
-          ? 'この端末から今の記録を外して、べつの人で始めます。<br>今の記録は先生のシートに保存されているので、あとで「組・番号・あいことば」を入れると続きから遊べます。'
+          ? 'この端末から今の記録を外して、べつの人で始めます。<br>今の記録は先生のシートに保存されているので、あとで「組・番号・誕生日」を入れると続きから遊べます。'
           : 'この端末の今の記録は<b>消えてしまいます</b>。本当にべつの人で始めますか？';
         if (!await UI.confirm(msg, { yes: 'べつの人で遊ぶ', danger: true })) return;
         if (Sync.mode === 'gas') {
@@ -64,6 +64,8 @@ Screens.register = {
   render(el) {
     const clsOpts = Array.from({ length: CONFIG.CLASS_COUNT }, (_, i) => `<option value="${i + 1}">${i + 1}組</option>`).join('');
     const numOpts = Array.from({ length: CONFIG.NUMBER_MAX }, (_, i) => `<option value="${i + 1}">${i + 1}番</option>`).join('');
+    const monOpts = '<option value="">--</option>' + Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1}月</option>`).join('');
+    const dayOpts = '<option value="">--</option>' + Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}">${i + 1}日</option>`).join('');
     el.innerHTML = `${UI.bg('grass')}
       <div class="center-wrap"><div class="panel">
         <h3>ぼうけんの記録をつくろう</h3>
@@ -74,7 +76,12 @@ Screens.register = {
           </div>
           <label>名前（本名）<input id="f-name" maxlength="20" placeholder="例：山田 花子" autocomplete="off"><span class="note">先生が記録を確認するときに使います。ほかの人には表示されません。</span></label>
           <label>ニックネーム（ゲームの中で表示される名前・なくてもOK）<input id="f-nick" maxlength="10" placeholder="例：はなちゃん" autocomplete="off"></label>
-          <div class="note">🔑 あいことば（数字4けた）は、「決定」を押すとゲームが自動で決めます。</div>
+          <div style="font-weight:800">🔑 あいことば ＝ あなたの誕生日</div>
+          <div class="row" style="margin-top:-6px">
+            <label><select id="f-mon" aria-label="誕生日の月">${monOpts}</select></label>
+            <label><select id="f-day" aria-label="誕生日の日">${dayOpts}</select></label>
+          </div>
+          <div class="note">${Sync.mode === 'gas' ? 'ほかの端末で続きから遊ぶときに、組・番号といっしょに使います。' : 'あなたの記録を守るあいことばになります。'}</div>
           <div class="actions"><button class="btn" data-act="back">もどる</button><button class="btn primary big" data-act="ok">決定</button></div>
         </div>
       </div></div>`;
@@ -84,6 +91,10 @@ Screens.register = {
       ok: async (btn) => {
         const profile = { cls: +v('f-cls'), num: +v('f-num'), name: v('f-name'), nick: v('f-nick'), pin: '' };
         if (!profile.name) return UI.alert('名前を入れてください。');
+        const pin = Screens.register.birthPin(v('f-mon'), v('f-day'));
+        if (pin === null) return UI.alert('誕生日（月と日）をえらんでください。');
+        if (pin === false) return UI.alert('その日付はありません。誕生日をもう一度えらんでください。');
+        profile.pin = pin;
         if (!profile.nick) profile.nick = profile.name;
         const key = `${profile.cls}-${profile.num}`;
         if (Sync.mode === 'gas') {
@@ -94,15 +105,13 @@ Screens.register = {
               btn.disabled = false; btn.textContent = '決定';
               const yes = await UI.confirm(`${profile.cls}組 ${profile.num}番 の記録がすでにあります。<br>（記録の名前：${U.esc(f.name || '')}）<br><br>この記録の続きから遊びますか？`, { yes: '続きから遊ぶ' });
               if (!yes) return;
-              const pin = await Screens.register.askPin();
-              if (!pin) return;
-              const r = await Sync.fetch(key, pin);
+              const r = await Sync.fetch(key, profile.pin);
               if (r && r.ok && r.data) {
                 Save.use(JSON.parse(r.data));
                 UI.toast('記録を読みこみました！');
                 UI.go('home');
               } else if (r && r.reason === 'pin') {
-                UI.alert('あいことばがちがいます。わからないときは先生に聞いてください。');
+                UI.alert('誕生日（あいことば）がちがいます。組・番号・誕生日をもう一度確かめてください。わからないときは先生に聞いてください。');
               } else {
                 UI.alert('記録を読みこめませんでした。もう一度ためしてください。');
               }
@@ -113,62 +122,26 @@ Screens.register = {
           }
           btn.disabled = false; btn.textContent = '決定';
         }
-        profile.pin = Screens.register.newPin();
-        await Screens.register.showPin(profile);
         UI.go('starter', { profile });
       },
     });
   },
 
-  // あいことばをランダムに決める（1234・1111・0987 のような当てやすい数字は使わない）
-  newPin() {
-    const weak = p => {
-      const d = p.split('').map(Number);
-      const step = d[1] - d[0];
-      return (Math.abs(step) <= 1 && d.every((x, i) => i === 0 || x - d[i - 1] === step))  // 1111・1234・4321
-        || (d[0] === d[2] && d[1] === d[3])                                                // 1212
-        || /^(19|20)\d\d$/.test(p);                                                        // 2010 など年号
-    };
-    const rand = () => {
-      const a = new Uint32Array(1);
-      if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a); else a[0] = Math.floor(Math.random() * 1e9);
-      return a[0];
-    };
-    let p;
-    do { p = String(1000 + rand() % 9000); } while (weak(p));   // 1000〜9999（先頭が0だと書きまちがえやすいので使わない）
-    return p;
+  // 誕生日 → あいことば（3月5日 → "0305"）。えらんでいない → null、ない日付 → false
+  birthPin(mon, day) {
+    if (!mon || !day) return null;
+    const m = +mon, d = +day;
+    const last = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+    if (!last || d < 1 || d > last) return false;
+    return String(m).padStart(2, '0') + String(d).padStart(2, '0');
   },
 
-  showPin(profile) {
-    return new Promise(res => {
-      UI.modal(`<h3>🔑 あなたのあいことば</h3>
-        <p style="text-align:center">${profile.cls}組 ${profile.num}番　${U.esc(profile.name)}</p>
-        <div class="pin-big">${profile.pin}</div>
-        <p>${Sync.mode === 'gas' ? 'ほかの端末で続きから遊ぶときに使います。' : 'あなたの記録を守る、大切な数字です。'}<b>メモしておこう。</b><br>
-        <span class="note">わすれても、ホームの「アカウント」でいつでも見られます。ほかの人には教えないでね。</span></p>
-        <div class="mbtns"><button class="btn primary big" data-act="close">メモした！</button></div>`,
-      { dismiss: false, onClose: res });
-    });
-  },
-
-  // ほかの端末の記録を読みこむときに、あいことばを入れてもらう
-  askPin() {
-    return new Promise(res => {
-      let ans = null;
-      const m = UI.modal(`<h3>🔑 あいことばを入れてください</h3>
-        <div class="form"><input id="ask-pin" inputmode="numeric" maxlength="4" placeholder="数字4けた" autocomplete="off" style="text-align:center;font-size:28px;letter-spacing:8px"></div>
-        <p class="note">わからないときは、前の端末の「アカウント」で見るか、先生に聞いてください。</p>
-        <div class="mbtns"><button class="btn" data-act="no">やめる</button><button class="btn primary" data-act="yes">OK</button></div>`,
-      { onClose: () => res(ans), handlers: {
-        yes: () => {
-          const v = U.$('#ask-pin', m.el).value.trim();
-          if (!/^\d{4}$/.test(v)) { UI.toast('数字4けたで入れてください'); return; }
-          ans = v; m.close();
-        },
-        no: () => m.close(),
-      } });
-      setTimeout(() => { const i = U.$('#ask-pin', m.el); if (i) i.focus(); }, 50);
-    });
+  // あいことばを見せるときの形（"0305" → "3月5日"。誕生日の形でない古い記録はそのまま）
+  pinText(pin) {
+    const s = String(pin || '');
+    const m = /^(\d\d)(\d\d)$/.exec(s);
+    if (m && Screens.register.birthPin(+m[1], +m[2])) return `${+m[1]}月${+m[2]}日`;
+    return s;
   },
 
   async prologue() {

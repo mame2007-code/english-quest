@@ -374,7 +374,7 @@ Screens.account = {
             <div class="r"><span>組・番号</span><span>${p.cls}組 ${p.num}番</span></div>
             <div class="r"><span>名前</span><span>${U.esc(p.name)}</span></div>
             <div class="r"><span>ニックネーム</span><span>${U.esc(p.nick)} <button class="btn small" data-act="nick">変える</button></span></div>
-            <div class="r"><span>あいことば</span><span id="pin">＊＊＊＊ <button class="btn small" data-act="pin">見る</button></span></div>
+            <div class="r"><span>あいことば（誕生日）</span><span id="pin">＊＊＊＊ <button class="btn small" data-act="pin">見る</button></span></div>
           </div>
           <p style="font-size:13px;color:#5a5070">名前・組・番号をまちがえたときは、先生に伝えてください。</p>
         </div>
@@ -391,7 +391,7 @@ Screens.account = {
         </div>
         <div class="panel"><h3>記録の保存</h3>
           <p>${syncTxt}</p>
-          ${Sync.mode === 'gas' ? `<p style="font-size:14px">ほかの端末で続きを遊ぶときは、はじめの画面で同じ「組・番号・あいことば」を入れてください。</p>
+          ${Sync.mode === 'gas' ? `<p style="font-size:14px">ほかの端末で続きを遊ぶときは、はじめの画面で同じ「組・番号・誕生日」を入れてください。</p>
             <div class="actions"><button class="btn blue" data-act="sync">☁ 今すぐ先生に送る</button></div>` : ''}
           <p style="font-size:12px;color:#5a5070;text-align:right">ver ${CONFIG.VERSION}</p>
         </div>
@@ -399,7 +399,7 @@ Screens.account = {
     UI.bind(el, {
       back: () => UI.go('home'),
       ava: t => { p.avatar = t.dataset.id; Save.write(true); UI.go('account'); },
-      pin: () => { U.$('#pin', el).textContent = p.pin; },
+      pin: () => { U.$('#pin', el).textContent = Screens.register.pinText(p.pin); },
       nick: () => {
         const m = UI.modal(`<h3>ニックネームを変える</h3><div class="form"><input id="nn" maxlength="10" value="${U.esc(p.nick)}"></div>
           <div class="mbtns"><button class="btn" data-act="close">やめる</button><button class="btn primary" data-act="ok">決定</button></div>`, {

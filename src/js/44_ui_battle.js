@@ -534,7 +534,7 @@ Screens.battle = {
       if (q.k === 'order') sayText = q.o;
       else if (q.k === 'type') sayText = this.fillBlanks(q.q, q.ans.map(a => a[0]));
       else sayText = /\(\s*\)/.test(q.q) ? this.fillBlanks(q.q, [q.c[q.a || 0]]) : q.c[q.a || 0];
-      if (hasJa(sayText) || !/[a-z]/i.test(sayText) || !Voice.ok) sayText = '';
+      if (hasJa(sayText) || !/[a-z]/i.test(sayText) || !Voice.can()) sayText = '';
     }
     let tm = '';
     if (timeInfo) {

@@ -364,6 +364,9 @@ Screens.account = {
   render(el) {
     const d = Save.data, p = d.profile;
     const owned = CHARACTERS.filter(c => d.chars[c.id]);
+    const vlist = Voice.can() ? Voice.english().slice(0, 12) : [];
+    const voiceOpts = `<option value="">おまかせ（自然な声）</option>` +
+      vlist.map(v => `<option value="${U.esc(v.name)}" ${d.opt.voiceName === v.name ? 'selected' : ''}>${U.esc(Voice.label(v))}</option>`).join('');
     const syncTxt = Sync.mode === 'gas'
       ? `先生のスプレッドシートに記録しています。${Sync.lastOk ? `（最後に送った時刻 ${new Date(Sync.lastOk).toLocaleTimeString('ja-JP')}）` : ''}`
       : 'この端末（ブラウザ）だけに記録しています。ブラウザの記録を消すとデータも消えるので注意してください。';
@@ -386,7 +389,9 @@ Screens.account = {
           <div class="statbox">
             <div class="r"><span>効果音</span><span><button class="btn small ${d.opt.sound ? 'green' : ''}" data-act="sound">${d.opt.sound ? 'ON' : 'OFF'}</button></span></div>
             <div class="r"><span>音楽（BGM）</span><span><button class="btn small ${d.opt.music ? 'green' : ''}" data-act="music">${d.opt.music ? 'ON' : 'OFF'}</button></span></div>
-            ${Voice.ok ? `<div class="r"><span>答えのあと、英文を自動で読み上げる<br><small style="font-weight:400">（🔊ボタンでいつでも聞けます）</small></span><span><button class="btn small ${d.opt.voice ? 'green' : ''}" data-act="voice">${d.opt.voice ? 'ON' : 'OFF'}</button></span></div>` : ''}
+            ${Voice.can() ? `<div class="r"><span>答えのあと、英文を自動で読み上げる<br><small style="font-weight:400">（🔊ボタンでいつでも聞けます）</small></span><span><button class="btn small ${d.opt.voice ? 'green' : ''}" data-act="voice">${d.opt.voice ? 'ON' : 'OFF'}</button></span></div>
+            <div class="r"><span>読み上げの声</span><span style="display:flex;gap:6px;align-items:center"><select id="voice-sel" style="max-width:min(190px,42vw);font:inherit;font-size:14px;padding:4px;border-radius:8px">${voiceOpts}</select> <button class="btn small" data-act="voiceTry">🔊</button></span></div>
+            <div class="r"><span>読み上げの速さ</span><span><button class="btn small ${d.opt.voiceSlow ? '' : 'green'}" data-act="voiceNormal">ふつう</button> <button class="btn small ${d.opt.voiceSlow ? 'green' : ''}" data-act="voiceSlow">ゆっくり</button></span></div>` : ''}
           </div>
         </div>
         <div class="panel"><h3>記録の保存</h3>
@@ -409,6 +414,9 @@ Screens.account = {
       sound: () => { d.opt.sound = !d.opt.sound; Sound.setEnabled(d.opt.sound); Save.write(); UI.go('account'); },
       music: () => { d.opt.music = !d.opt.music; Music.setEnabled(d.opt.music); Save.write(); UI.go('account'); },
       voice: () => { d.opt.voice = !d.opt.voice; Save.write(); if (d.opt.voice) Voice.say('Good job!'); UI.go('account'); },
+      voiceTry: () => Voice.say('Hello! May I help you? — Yes, please. I am looking for a T-shirt.'),
+      voiceNormal: () => { d.opt.voiceSlow = false; Save.write(); Voice.say('This is my normal speed.'); UI.go('account'); },
+      voiceSlow: () => { d.opt.voiceSlow = true; Save.write(); Voice.say('This is my slow speed.'); UI.go('account'); },
       sync: async () => {
         Sync.dirty = true;
         const ok = await Sync.push();
@@ -416,5 +424,7 @@ Screens.account = {
         UI.go('account');
       },
     });
+    const vs = U.$('#voice-sel', el);
+    if (vs) vs.addEventListener('change', () => { d.opt.voiceName = vs.value; Save.write(); Voice.say('Hello! Nice to meet you.'); });
   },
 };

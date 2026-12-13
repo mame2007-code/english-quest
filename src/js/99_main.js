@@ -4,6 +4,7 @@
   const boot = () => {
     UI.init();
     Sync.init();
+    Voice.init();
     PlayTime.init();
     Save.load();
     if (Save.data) { Sound.setEnabled(Save.data.opt.sound); Music.setEnabled(Save.data.opt.music); }

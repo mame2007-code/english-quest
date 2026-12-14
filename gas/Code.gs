@@ -167,10 +167,11 @@ function makeSummarySheet_() {
   if (!sh) sh = ss.insertSheet(SHEET_SUM);
   sh.clear();
   sh.getRange('A1').setValue('組ごとの平均（「生徒一覧」から自動で計算されます）').setFontWeight('bold');
-  const q = "=QUERY('" + SHEET_LIST + "'!B:Z, \"select B, count(C), avg(G), avg(I), avg(N), avg(O), avg(P), avg(Q), avg(R), avg(S), avg(T), avg(U), avg(V), avg(X) " +
+  // 生徒の記録がまだないと QUERY がエラー（#VALUE!）になるので、そのあいだは案内の文を出す
+  const q = "=IFERROR(QUERY('" + SHEET_LIST + "'!B:Z, \"select B, count(C), avg(G), avg(I), avg(N), avg(O), avg(P), avg(Q), avg(R), avg(S), avg(T), avg(U), avg(V), avg(X) " +
     "where B is not null group by B order by B " +
     "label B '組', count(C) '人数', avg(G) '平均レベル', avg(I) 'メイン進捗率', avg(N) '正答率', " +
-    "avg(O) '第1章', avg(P) '第2章', avg(Q) '第3章', avg(R) '第4章', avg(S) '第5章', avg(T) '第6章', avg(U) '第7章', avg(V) 'エクストラ', avg(X) 'プレイ時間(分)'\", 1)";
+    "avg(O) '第1章', avg(P) '第2章', avg(Q) '第3章', avg(R) '第4章', avg(S) '第5章', avg(T) '第6章', avg(U) '第7章', avg(V) 'エクストラ', avg(X) 'プレイ時間(分)'\", 1), \"まだ生徒の記録がありません（記録が届くと、ここに自動で出ます）\")";
   sh.getRange('A3').setFormula(q);
   sh.getRange('C:Z').setNumberFormat('0.0');
 }

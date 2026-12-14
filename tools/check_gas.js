@@ -57,4 +57,12 @@ delete cacheData['bad:2-10'];
 ok(ctx.eqLoad('2-10', '1111').ok, '時間がたつと読める');
 ctx.eqLoad('2-10', '9999'); ctx.eqLoad('2-10', '1111');
 ok(!cacheData['bad:2-10'], '正しく読めたら、まちがえた回数はリセット');
+// ---------- 組ごとのまとめ ----------
+const sumRows = sheets['組ごとのまとめ'].rows;
+ok(sumRows[2] && sumRows[2][0] === '組' && sumRows[2][1] === '人数', 'まとめの見出しが3行目');
+ok(sumRows[3][0] === 1 && /COUNTIF\('生徒一覧'!B:B,A4\)/.test(sumRows[3][1]), '1組の人数の式が4行目を見ている');
+ok(/AVERAGEIF\('生徒一覧'!B:B,A4,'生徒一覧'!N:N\)/.test(sumRows[3][4]), '1組の正答率の式');
+ok(sumRows[10][0] === 8 && /A11\)/.test(sumRows[10][1]), '8組が11行目');
+ok(sumRows[11][0] === '全体', '最後に全体の行');
+ok(!sumRows.flat().some(v => /QUERY/.test(String(v))), 'QUERY は使っていない');
 console.log(fails ? `失敗 ${fails}` : 'すべてOK');

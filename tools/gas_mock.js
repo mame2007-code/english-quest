@@ -15,6 +15,7 @@ function makeSheet(name) {
       const api = {
         getValues() { const out = []; for (let i = 0; i < nr; i++) { const row = []; for (let j = 0; j < nc; j++) row.push(((rows[r - 1 + i] || [])[c - 1 + j]) ?? ''); out.push(row); } return out; },
         getValue() { return api.getValues()[0][0]; },
+        setValue(v) { return api.setValues([[v]]); },
         setValues(v) {
           for (let i = 0; i < nr; i++) { rows[r - 1 + i] = rows[r - 1 + i] || []; for (let j = 0; j < nc; j++) {
             let val = v[i][j];

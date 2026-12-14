@@ -23,6 +23,7 @@ const MARK = '~';               // データの先頭につける印（数式と
 const MAX_BAD = 10;             // あいことばを続けてまちがえられる回数（これをこえると30分お休み）
 const BAD_SEC = 30 * 60;
 const MAX_JSON = 400000;        // 1人の記録の大きさの上限（文字数）
+const SUM_CLASSES = 8;           // 「組ごとのまとめ」に出す組の数（ゲームの CONFIG.CLASS_COUNT と同じ）
 
 const LIST_HEAD = ['キー', '組', '番号', '名前', 'ニックネーム', 'あいことば', 'レベル',
   'メインの進み', 'メイン進捗率(%)', 'エクストラの進み', 'エクストラ進捗率(%)',
@@ -70,7 +71,7 @@ function setup() {
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('English Quest')
     .addItem('シートを準備する（最初に1回）', 'setup')
-    .addItem('組ごとのまとめを作り直す', 'makeSummarySheet_')
+    .addItem('組ごとのまとめを作り直す', 'rebuildSummary')
     .addToUi();
 }
 
@@ -166,14 +167,34 @@ function makeSummarySheet_() {
   let sh = ss.getSheetByName(SHEET_SUM);
   if (!sh) sh = ss.insertSheet(SHEET_SUM);
   sh.clear();
-  sh.getRange('A1').setValue('組ごとの平均（「生徒一覧」から自動で計算されます）').setFontWeight('bold');
-  // 生徒の記録がまだないと QUERY がエラー（#VALUE!）になるので、そのあいだは案内の文を出す
-  const q = "=IFERROR(QUERY('" + SHEET_LIST + "'!B:Z, \"select B, count(C), avg(G), avg(I), avg(N), avg(O), avg(P), avg(Q), avg(R), avg(S), avg(T), avg(U), avg(V), avg(X) " +
-    "where B is not null group by B order by B " +
-    "label B '組', count(C) '人数', avg(G) '平均レベル', avg(I) 'メイン進捗率', avg(N) '正答率', " +
-    "avg(O) '第1章', avg(P) '第2章', avg(Q) '第3章', avg(R) '第4章', avg(S) '第5章', avg(T) '第6章', avg(U) '第7章', avg(V) 'エクストラ', avg(X) 'プレイ時間(分)'\", 1), \"まだ生徒の記録がありません（記録が届くと、ここに自動で出ます）\")";
-  sh.getRange('A3').setFormula(q);
-  sh.getRange('C:Z').setNumberFormat('0.0');
+  sh.getRange(1, 1).setValue('組ごとの平均（「生徒一覧」から自動で計算されます。まだ記録のない組は空らん）');
+  // 生徒一覧の列：B 組 / G レベル / I メイン進捗率 / N 正答率 / O〜U 第1〜7章 / V エクストラ / X プレイ時間
+  // （QUERY は、だれもまだ解いていない章の列があるとエラーになるので、1マスずつ AVERAGEIF で計算する）
+  const L = "'" + SHEET_LIST + "'!";
+  const cols = [['平均レベル', 'G'], ['メイン進捗率(%)', 'I'], ['正答率(%)', 'N'],
+    ['第1章', 'O'], ['第2章', 'P'], ['第3章', 'Q'], ['第4章', 'R'], ['第5章', 'S'], ['第6章', 'T'], ['第7章', 'U'],
+    ['エクストラ(%)', 'V'], ['プレイ時間(分)', 'X']];
+  const head = ['組', '人数'].concat(cols.map(c => c[0]));
+  const rows = [head];
+  for (let k = 1; k <= SUM_CLASSES; k++) {
+    const r = rows.length + 3;   // このシートでの行番号（1行目が説明、2行目が空き、3行目が表の見出し、4行目から1組）
+    const row = [k, '=COUNTIF(' + L + 'B:B,A' + r + ')'];
+    cols.forEach(c => row.push('=IFERROR(AVERAGEIF(' + L + 'B:B,A' + r + ',' + L + c[1] + ':' + c[1] + '),"")'));
+    rows.push(row);
+  }
+  const all = ['全体', '=COUNT(' + L + 'B2:B)'];
+  cols.forEach(c => all.push('=IFERROR(AVERAGE(' + L + c[1] + '2:' + c[1] + '),"")'));
+  rows.push(all);
+  sh.getRange(3, 1, rows.length, head.length).setValues(rows);
+  sh.getRange(3, 1, 1, head.length).setFontWeight('bold').setBackground('#ffe9c4');
+  sh.getRange(3 + rows.length - 1, 1, 1, head.length).setFontWeight('bold');
+  sh.getRange(4, 3, rows.length - 1, head.length - 2).setNumberFormat('0.0');
+}
+
+// メニューと「▷実行」から呼べる名前（_ がついた関数は実行の一覧に出ないため）
+function rebuildSummary() {
+  makeSummarySheet_();
+  SpreadsheetApp.getActiveSpreadsheet().toast('組ごとのまとめを作り直しました', 'English Quest', 5);
 }
 
 // ---------- 小さな道具 ----------
